@@ -107,20 +107,32 @@ Dev server picks up MDX, TSX, and CSS changes via HMR. Changes to
 
 ## Local-only inline editor
 
-When `NODE_ENV === "development"` every blog post page renders a floating
+When `NODE_ENV === "development"` editable pages render a floating
 `edit ✎` pill in the bottom-right corner. Clicking it opens a slide-over
 panel with the raw MDX in a textarea. Save (`⌘S`) writes back to
-`content/writing/<slug>.mdx`; Turbopack HMR re-renders the page.
+`content/<doc>.mdx`; Turbopack HMR re-renders the page.
 
-- UI: `app/writing/[slug]/edit-panel.tsx` (client component)
-- API: `app/api/dev/edit/route.ts` — POST handler, refuses with 404 in
-  production, validates slug shape, resolves the path inside `POSTS_DIR`
-  to prevent traversal
-- File ops: `lib/posts.ts` — `getPostSource`, `writePostSource`
+Currently editable docs:
 
-The edit pill **never renders** in production builds because the page
-gates it on `process.env.NODE_ENV === "development"`. The API route
-**also** refuses (404) outside dev as belt-and-braces.
+- `content/writing/<slug>.mdx` — every blog post
+- `content/about.mdx` — the about page
+
+To make another page editable, render it from an MDX file inside `content/`
+and add `<EditPanel doc="..." initialSource={getDocSource("...") ?? ""} />`
+gated on `isDev`.
+
+- UI: `app/_components/edit-panel.tsx` (client component, takes a `doc` prop)
+- API: `app/api/dev/edit/route.ts` — POST `{ doc, content }`, refuses with
+  404 in production, validates the doc id against a path-safe regex and
+  resolves inside `CONTENT_DIR` to block traversal
+- File ops: `lib/posts.ts` — `getDocSource`, `writeDocSource`
+- MDX components: custom React components used inside MDX (`<Figure>` etc)
+  must be registered in `mdx-components.tsx` so they're available globally
+  in any `.mdx` file
+
+The edit pill **never renders** in production builds because pages gate it
+on `process.env.NODE_ENV === "development"`. The API route **also** refuses
+(404) outside dev as belt-and-braces.
 
 ## Known gotchas
 

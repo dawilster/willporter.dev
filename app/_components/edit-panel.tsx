@@ -6,11 +6,15 @@ import { useRouter } from "next/navigation";
 type Status = "idle" | "saving" | "saved" | "error";
 
 export function EditPanel({
-  slug,
+  doc,
   initialSource,
+  label,
 }: {
-  slug: string;
+  /** Doc id relative to `content/`, no extension. e.g. "writing/foo" or "about". */
+  doc: string;
   initialSource: string;
+  /** Optional human label for the pill ("edit" by default). */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState(initialSource);
@@ -19,12 +23,10 @@ export function EditPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
 
-  // Re-sync if the file changes underneath us (HMR after a save)
   useEffect(() => {
     if (!open) setSource(initialSource);
   }, [initialSource, open]);
 
-  // Cmd/Ctrl + S inside the panel saves
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -39,7 +41,6 @@ export function EditPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, source]);
 
-  // Focus textarea when opening
   useEffect(() => {
     if (open) {
       requestAnimationFrame(() => textareaRef.current?.focus());
@@ -53,7 +54,7 @@ export function EditPanel({
       const res = await fetch("/api/dev/edit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug, content: source }),
+        body: JSON.stringify({ doc, content: source }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -69,20 +70,20 @@ export function EditPanel({
   }
 
   const dirty = source !== initialSource;
+  const filePath = `content/${doc}.mdx`;
+  const pillLabel = label ?? "edit";
 
   return (
     <>
-      {/* Floating launcher pill */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         className="fixed bottom-6 right-6 z-40 font-mono text-xs px-4 py-2 rounded-full border border-accent bg-bg/90 backdrop-blur text-accent hover:bg-accent hover:text-accent-fg transition-colors shadow-lg"
-        aria-label="Edit this post"
+        aria-label={`Edit ${doc}`}
       >
-        edit ✎
+        {pillLabel} ✎
       </button>
 
-      {/* Backdrop */}
       {open && (
         <div
           onClick={() => setOpen(false)}
@@ -91,10 +92,9 @@ export function EditPanel({
         />
       )}
 
-      {/* Slide-over panel */}
       <aside
         role="dialog"
-        aria-label="Edit MDX source"
+        aria-label={`Edit MDX source: ${doc}`}
         className={`fixed top-0 right-0 z-50 h-full w-full sm:w-[640px] max-w-full bg-bg border-l border-border shadow-2xl flex flex-col transition-transform duration-200 ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
@@ -104,7 +104,7 @@ export function EditPanel({
             <span className="font-mono text-xs uppercase tracking-[0.2em] text-fg-subtle">
               editing
             </span>
-            <code className="font-mono text-sm text-fg">{slug}.mdx</code>
+            <code className="font-mono text-sm text-fg">{doc}.mdx</code>
             {dirty && (
               <span className="font-mono text-[10px] text-accent">
                 · unsaved
@@ -140,13 +140,12 @@ export function EditPanel({
           onChange={(e) => setSource(e.target.value)}
           spellCheck
           className="flex-1 w-full font-mono text-[13px] leading-relaxed p-5 bg-bg-elevated text-fg resize-none outline-none border-0 focus:ring-0"
-          aria-label={`MDX source for ${slug}`}
+          aria-label={`MDX source for ${doc}`}
         />
 
         <footer className="px-5 py-3 border-t border-border font-mono text-[11px] text-fg-subtle flex items-center justify-between">
           <span>
-            saves to{" "}
-            <code className="text-fg-muted">content/writing/{slug}.mdx</code>
+            saves to <code className="text-fg-muted">{filePath}</code>
           </span>
           {error && <span className="text-red-500">⚠ {error}</span>}
         </footer>

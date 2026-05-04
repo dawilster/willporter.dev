@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAllPosts, getPostSlugs, getPostSource } from "@/lib/posts";
-import { EditPanel } from "./edit-panel";
+import { EditPanel } from "@/app/_components/edit-panel";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -92,7 +92,10 @@ export default async function PostPage({
       </footer>
 
       {isDev && (
-        <EditPanel slug={slug} initialSource={getPostSource(slug) ?? ""} />
+        <EditPanel
+          doc={`writing/${slug}`}
+          initialSource={getPostSource(slug) ?? ""}
+        />
       )}
     </article>
   );

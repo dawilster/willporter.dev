@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { writePostSource } from "@/lib/posts";
+import { writeDocSource } from "@/lib/posts";
 
 // Hard guard: this route is *only* mounted in dev. In production builds the
 // handler returns 404, regardless of how it was reached.
@@ -10,17 +10,17 @@ export async function POST(req: Request) {
     return new NextResponse("Not Found", { status: 404 });
   }
 
-  let body: { slug?: string; content?: string };
+  let body: { doc?: string; content?: string };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const { slug, content } = body;
-  if (typeof slug !== "string" || typeof content !== "string") {
+  const { doc, content } = body;
+  if (typeof doc !== "string" || typeof content !== "string") {
     return NextResponse.json(
-      { error: "slug and content required" },
+      { error: "doc and content required" },
       { status: 400 },
     );
   }
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    writePostSource(slug, content);
+    writeDocSource(doc, content);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(
