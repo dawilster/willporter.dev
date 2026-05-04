@@ -43,3 +43,23 @@ export function getAllPosts(): PostMeta[] {
 export function getPostSlugs(): string[] {
   return getAllPosts().map((p) => p.slug);
 }
+
+export function getPostSource(slug: string): string | null {
+  const file = path.join(POSTS_DIR, `${slug}.mdx`);
+  if (!fs.existsSync(file)) return null;
+  return fs.readFileSync(file, "utf8");
+}
+
+export function writePostSource(slug: string, content: string): void {
+  // Only callable from a dev-only route handler — caller is responsible for
+  // gating, but we still belt-and-brace by validating the slug shape and
+  // resolving the path inside POSTS_DIR.
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) {
+    throw new Error(`Invalid slug: ${slug}`);
+  }
+  const file = path.resolve(POSTS_DIR, `${slug}.mdx`);
+  if (!file.startsWith(path.resolve(POSTS_DIR) + path.sep)) {
+    throw new Error("Path traversal attempt");
+  }
+  fs.writeFileSync(file, content, "utf8");
+}

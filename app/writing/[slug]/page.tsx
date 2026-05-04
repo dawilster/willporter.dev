@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getAllPosts, getPostSlugs } from "@/lib/posts";
+import { getAllPosts, getPostSlugs, getPostSource } from "@/lib/posts";
+import { EditPanel } from "./edit-panel";
+
+const isDev = process.env.NODE_ENV === "development";
 
 export const dynamicParams = false;
 
@@ -87,6 +90,10 @@ export default async function PostPage({
           .
         </p>
       </footer>
+
+      {isDev && (
+        <EditPanel slug={slug} initialSource={getPostSource(slug) ?? ""} />
+      )}
     </article>
   );
 }

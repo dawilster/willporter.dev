@@ -105,6 +105,23 @@ pnpm lint
 Dev server picks up MDX, TSX, and CSS changes via HMR. Changes to
 `next.config.ts` require a manual restart.
 
+## Local-only inline editor
+
+When `NODE_ENV === "development"` every blog post page renders a floating
+`edit ✎` pill in the bottom-right corner. Clicking it opens a slide-over
+panel with the raw MDX in a textarea. Save (`⌘S`) writes back to
+`content/writing/<slug>.mdx`; Turbopack HMR re-renders the page.
+
+- UI: `app/writing/[slug]/edit-panel.tsx` (client component)
+- API: `app/api/dev/edit/route.ts` — POST handler, refuses with 404 in
+  production, validates slug shape, resolves the path inside `POSTS_DIR`
+  to prevent traversal
+- File ops: `lib/posts.ts` — `getPostSource`, `writePostSource`
+
+The edit pill **never renders** in production builds because the page
+gates it on `process.env.NODE_ENV === "development"`. The API route
+**also** refuses (404) outside dev as belt-and-braces.
+
 ## Known gotchas
 
 - **Turbopack + MDX plugins**: must be string-form (`["plugin-name", options]`),
