@@ -1,0 +1,151 @@
+---
+title: "Reverse engineering an obsolete touchscreen on a roll form machine"
+description: "How a software engineer accidentally got into industrial IT — Modbus discovery, register mapping, and the moment a TouchWin TG765-MT started talking back."
+date: "2026-04-22"
+tags: ["industrial-it", "modbus", "hmi", "reverse-engineering"]
+---
+
+A few months ago a friend of mine, who runs a small fabrication shop near
+Cairns, asked me a question that didn&rsquo;t feel like it had anything to
+do with my career: *the touchscreen on the roll former died — the program
+files are gone — can you do anything?*
+
+I almost said no. I write Swift and TypeScript for a living. I&rsquo;ve
+never opened an electrical cabinet in anger. But I&rsquo;d been looking for
+an excuse to learn industrial control systems, and *here was the excuse,
+attached to a 6-tonne machine that bends sheet steel into roof
+profiles*. So I said yes, mostly to find out what the actual problem
+shape was.
+
+This post is about what I learned in the first month — and why I think
+software engineers are about to get really interested in industrial IT,
+whether the industry is ready or not.
+
+## The setup
+
+The machine is a cut-to-length roll former running:
+
+- A **TouchWin TG765-MT** HMI — an obsolete 7" panel from a Chinese
+  manufacturer that doesn&rsquo;t exactly hand out documentation. The
+  software (TouchWin Edit Tool) hasn&rsquo;t been updated in over a
+  decade.
+- A **Delta DVP-14ES** PLC — the actual brain. 8 digital inputs, 6
+  digital outputs, Modbus RTU over RS-485.
+- Some encoders, proximity sensors, and a hydraulic shear.
+
+The touchscreen is what the operator looks at. It shows the target
+length, count, current speed, and a handful of operator buttons:
+*Start*, *Stop*, *Manual jog forward*, *Manual jog reverse*, *Reset
+count*. When the screen died, the operator&rsquo;s only interface to the
+machine died with it. The PLC was still running fine — but you
+couldn&rsquo;t talk to it.
+
+The original integrator was long gone. The program files for the HMI
+were never backed up. Replacement panels exist on AliExpress for ~$200,
+but without the original program, all you have is a blank screen.
+
+## The instinct: treat it as a black-box API
+
+This is where my software brain saved me a lot of time. Industrial
+controllers expose themselves over Modbus the same way an HTTP service
+exposes itself over a port. The PLC has registers — basically a flat
+key-value store — and the HMI is just a glorified frontend that reads
+and writes those registers on a tight polling loop.
+
+If you can read the register map, you can rebuild the screen.
+
+The problem is that nobody publishes the register map. The integrator
+who originally wrote the HMI program assigned register addresses
+arbitrarily — *D100 is the target length, M50 is the start button, Y0
+is the motor contactor* — and that mapping lived inside the (now lost)
+.tpr file on the dead screen.
+
+So the work became: *probe the PLC, watch what changes when you push
+physical buttons or trip sensors, and reconstruct the map from
+behaviour.*
+
+## The discovery loop
+
+I built a small Python tool — a Modbus TCP scanner that polls a range
+of registers every 100ms and logs *changes only*. The whole thing is
+maybe 200 lines.
+
+```python title="discovery/scanner.py"
+async def scan_loop(client: ModbusClient, ranges: list[Range]):
+    last: dict[int, int] = {}
+    while True:
+        for r in ranges:
+            values = await client.read_holding_registers(r.start, r.count)
+            for offset, value in enumerate(values):
+                addr = r.start + offset
+                if last.get(addr) != value:
+                    log(addr, last.get(addr), value)
+                    last[addr] = value
+        await asyncio.sleep(0.1)
+```
+
+Then you sit in front of the machine and *do things*. Push the start
+button — watch which bit flips. Trip the cut-to-length encoder — watch
+which register increments. Type a target length on the temporary panel
+— find the holding register that mirrors it.
+
+It&rsquo;s detective work, and it&rsquo;s fun in the same way that
+debugging an undocumented API is fun. The signal-to-noise is rough —
+some registers flicker constantly because the PLC is using them as
+scratch space — but within a couple of hours you start building a
+mental model.
+
+## The moment it clicks
+
+For me the click moment was: *target length input* → register `D100` →
+*current length* → register `D102` → *count of pieces cut* → register
+`D104`. Three registers, all sequential, all clearly intended as a
+&ldquo;production block&rdquo; by the original programmer.
+
+Once you find one of those blocks, the rest of the map falls out fast,
+because integrators are humans and humans group related things
+together. Status bits live near each other. Counters live near each
+other. The motor controls and the safety interlocks are usually two
+separate clusters.
+
+By the end of a long Saturday I had a 90% complete register map in a
+spreadsheet, enough to build a replacement HMI program from scratch on
+a modern Weintek panel.
+
+## What I actually learned
+
+A few things, in roughly the order they surprised me:
+
+1. **Industrial protocols are stupidly simple.** Modbus is &ldquo;read
+   N registers starting at address X.&rdquo; That&rsquo;s it. There&rsquo;s
+   no auth, no schema, no versioning. You can speak it from any language
+   in 100 lines.
+2. **The hard part is the physical side of the loop.** You can&rsquo;t
+   debug a register map from your laptop alone — you need someone
+   pushing buttons on the machine while you watch the scanner output.
+   I now have a great appreciation for how *embodied* this work is.
+3. **Most factory-floor IT is a layer cake of single points of
+   failure.** One dead screen, one lost file, and a $40K machine is a
+   paperweight. The bar for &ldquo;just back things up&rdquo; is below
+   sea level.
+4. **There are almost no software engineers in this space, and the
+   ones who exist are aging out.** Every shop I&rsquo;ve been into has
+   the same story: the guy who programmed this is retired / dead / in
+   Brisbane and doesn&rsquo;t answer his phone.
+
+## Why I think this matters
+
+I came into this thinking it would be a fun side quest. I&rsquo;m
+leaving with the suspicion that *industrial IT is going to be one of
+the most interesting frontiers for software people in the next
+decade*. The hardware is cheap and getting cheaper. The protocols are
+trivial. The software stack is decades behind. And the work is real —
+you fix a screen, a machine runs, a small business in regional
+Australia stays open.
+
+I&rsquo;m going to keep writing about this as I go deeper. Next up: a
+proper discovery rig, simulating the PLC with Python so I can practice
+the discovery loop without 240V flying around, and migrating this
+machine off TouchWin to a Weintek panel I can actually back up.
+
+If you&rsquo;re in this world and reading this, I&rsquo;d love to talk.

@@ -1,0 +1,142 @@
+---
+title: "Building Milo: a local-only, privacy-focused GPT"
+description: "Why I'm spending my evenings running quantised models on a laptop instead of just calling Claude — and the surprising things I'm learning by giving up the frontier."
+date: "2026-04-08"
+tags: ["llm", "small-language-models", "privacy", "milo"]
+---
+
+I have an embarrassing number of API keys. Anthropic, OpenAI, Google,
+Groq, Together, Replicate, the Vercel AI Gateway. For most of the last
+two years, every interesting thing I&rsquo;ve built has been some
+flavour of *ask the smartest available frontier model and pray*.
+
+A few months ago I started a project I&rsquo;m calling **Milo**. The
+goal is simple to state and surprisingly hard to deliver:
+
+> A local-only, privacy-focused personal LLM. It runs on my laptop. It
+> reads my notes, my email, and my journal. Nothing leaves the
+> machine. Ever.
+
+This post is about why I&rsquo;m doing it, and — more importantly —
+about the things I&rsquo;ve learned about LLMs that I genuinely
+believe you cannot learn while standing on the shoulders of GPT-4.
+
+## The case for local
+
+The case isn&rsquo;t mostly about privacy, even though that&rsquo;s
+what I tell people. The case is *agency*. I want to be able to point an
+LLM at the most personal data I have without doing a months-long audit
+of someone&rsquo;s data retention policy. I want to know that if my
+internet drops out, my assistant still works. I want to know that if a
+provider deprecates a model, the thing I&rsquo;ve built doesn&rsquo;t
+silently regress.
+
+The case against is also strong: local models are a few tiers below
+frontier models on almost every benchmark, and the gap on
+genuinely-hard tasks is real. If you do anything novel with Milo for
+fifteen minutes, you will hit a moment where it confidently produces
+nonsense.
+
+The interesting question — the one I&rsquo;m really chasing here — is:
+*how much of what I actually do all day actually requires a frontier
+model?*
+
+The honest answer, after a few months of using a 7B running locally,
+is: **less than I thought.**
+
+## What I learned by giving up the frontier
+
+I&rsquo;ve been switching between Llama 3.1 8B Instruct, Phi-4 Mini,
+Qwen 2.5 7B, and a handful of others. Quantised down to 4-bit, they
+all run on my MacBook at 30+ tokens/sec. They&rsquo;re fine.
+
+But they&rsquo;re fine in a way that&rsquo;s genuinely educational,
+because the failures are *legible*. When GPT-4 fails, it fails
+elegantly — you have to squint to see that the answer is wrong. When a
+7B fails, it falls flat on its face in a way that teaches you
+something about the model.
+
+Three things I&rsquo;ve learned that I don&rsquo;t think I would have
+learned otherwise:
+
+### 1. Prompt structure matters dramatically more on small models
+
+On a frontier model, you can hand it a vague request and it&rsquo;ll
+do something reasonable because it&rsquo;s smart enough to fill in
+your gaps. On a 7B, the model genuinely cannot do that. So you have to
+*spell out the structure*.
+
+What this looks like in practice: I write prompts that are 3-5x
+longer for Milo than I would for Claude. Explicit role. Explicit
+output format. Examples. Negative examples. The model needs all of it.
+
+This is, weirdly, *teaching me how to think*. The discipline of writing
+a prompt that a small model can succeed at is the discipline of
+writing a spec that a junior engineer can succeed at. Both jobs reward
+the same skill: removing ambiguity.
+
+### 2. Small models have a much sharper "competence cliff"
+
+Frontier models degrade gracefully. As tasks get harder, GPT-4&rsquo;s
+quality drops smoothly until it eventually breaks. Small models
+don&rsquo;t do that. They have a competence cliff — they&rsquo;re fine
+until they&rsquo;re *catastrophically* not fine.
+
+You can map the cliff if you sit down and try. For a 7B, the cliff
+sits roughly here:
+
+- Summarising a document: ✅ great
+- Summarising 6 documents and noting tensions between them: 🟡
+  inconsistent
+- Summarising 6 documents *and reasoning about the chronology of
+  events across them*: ❌ falls apart
+- Multi-step planning: ❌ usually wrong on step 3
+- Tool use with 2+ tools: 🟡 works if you scaffold heavily
+
+Knowing where the cliff sits for the model you&rsquo;re using is the
+difference between a working product and a demo. You don&rsquo;t learn
+this by reading the model card. You learn it by writing evals.
+
+### 3. Evals are the thing
+
+If there&rsquo;s a single takeaway from Milo so far, it&rsquo;s this:
+**evals are not a nice-to-have, they are the work**.
+
+When you&rsquo;re calling a frontier model, evals feel optional
+because the model is forgiving. When you&rsquo;re running a small
+model locally, every change you make can break the system in
+subtle ways, and the only way to know is a test suite. I have a tiny
+eval harness — maybe 50 prompts, hand-curated, with rubrics — and I
+run it after every change to the system prompt, the retrieval layer,
+the temperature, anything.
+
+Half the value of Milo isn&rsquo;t the assistant. It&rsquo;s that I
+finally, properly, learned how to evaluate an LLM-driven system.
+
+## What Milo actually does (right now)
+
+Honestly, not much. It runs locally. It can chat. It has access to a
+small set of tools — read a note, search my notes, read today&rsquo;s
+calendar, write a journal entry. It uses a 7B model and runs about
+2GB of resident memory. It&rsquo;s not impressive in any conventional
+sense.
+
+But every week I add a capability and the eval harness tells me whether
+I broke anything. And every week I learn something about LLMs that I
+couldn&rsquo;t have learned by adding another `await anthropic.messages.create`
+call.
+
+## The bet
+
+I think there&rsquo;s a reasonable chance that in 18 months, a
+quantised 14B running on consumer hardware will be capable of doing
+80% of what I currently use frontier models for. Not 100%, and not the
+hardest 20%. But the bulk of the work, on hardware I own, with data
+that never leaves it.
+
+When that happens, the people who&rsquo;ll have a head start are the
+ones who already know how to wring competence out of a small model.
+That&rsquo;s why I&rsquo;m building Milo.
+
+I&rsquo;ll write up the eval harness in a separate post. It&rsquo;s
+the bit I&rsquo;m proudest of.

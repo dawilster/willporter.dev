@@ -1,0 +1,149 @@
+---
+title: "Evals on small language models, or: how I stopped trusting vibes"
+description: "Frontier models are forgiving. Small models are not. Here's the eval harness I use to actually know whether something works — and what it taught me about the larger models too."
+date: "2026-03-18"
+tags: ["llm", "evals", "small-language-models"]
+---
+
+Most of the LLM code I&rsquo;ve seen in the wild — including, until
+recently, my own — has the same QA loop:
+
+1. Change the prompt.
+2. Try it once.
+3. &ldquo;Yeah that looks better.&rdquo;
+4. Ship.
+
+This works fine when you&rsquo;re calling Claude or GPT-4. The model is
+so capable that minor changes to the prompt rarely break anything
+catastrophically. The vibes are the eval, and the vibes are good
+enough.
+
+This stops working the moment you switch to a small model. A 7B will
+gleefully turn a working flow into a smoking crater because you added
+a stray sentence to the system prompt. The vibes lie to you. You think
+your latest change improved things — and it did, on the one example you
+checked — but it broke three others you didn&rsquo;t.
+
+So I built an eval harness. It&rsquo;s small, opinionated, and not
+particularly clever. But it changed how I work, and I think it&rsquo;ll
+change how you work too.
+
+## The harness
+
+The harness is &lt;200 lines of TypeScript. The mental model is dead
+simple:
+
+```ts
+type EvalCase = {
+  id: string;
+  prompt: string;
+  rubric: Rubric;       // how to score the output
+  tags: string[];        // for filtering and reporting
+};
+
+type Rubric =
+  | { kind: "exact"; expected: string }
+  | { kind: "regex"; pattern: RegExp }
+  | { kind: "contains"; phrases: string[] }
+  | { kind: "json-shape"; schema: ZodSchema }
+  | { kind: "llm-judge"; criterion: string };
+```
+
+Each case has a unique ID, a prompt, and a rubric for grading the
+output. Some rubrics are mechanical (regex, JSON schema). One is an
+LLM-judge — when the answer is too open-ended for a regex but you
+still want it scored.
+
+The runner does the obvious thing:
+
+```ts
+for (const c of cases) {
+  const output = await model.generate(c.prompt);
+  const score = await grade(output, c.rubric);
+  record(c.id, output, score);
+}
+```
+
+That&rsquo;s the whole product. It runs locally, it can target any
+provider via a thin adapter, and it dumps a markdown report.
+
+## The discipline
+
+The trick isn&rsquo;t the harness. The trick is the discipline of
+*writing the cases*.
+
+I have a rule: when I find a failure in the wild, I add it to the
+eval suite *before* I fix it. This sounds tedious. It is tedious. It is
+also the single highest-leverage habit I&rsquo;ve formed in two years
+of building with LLMs.
+
+Once the failure is a test case, I can&rsquo;t accidentally regress on
+it. Once I have ~50 failures captured, I have a meaningful map of
+where the model — *or my prompt around the model* — actually breaks.
+
+## What it taught me about small models
+
+When I started running my eval suite against Llama 3.1 8B and Phi-4
+Mini and Qwen 2.5 7B, the patterns were *not* what I expected:
+
+- **JSON output is the easiest thing to fix and the hardest to trust.**
+  All three models can produce structurally-valid JSON 95%+ of the time
+  if you scaffold it. None of them can be trusted to *populate* the
+  JSON correctly without a separate validation pass. My harness now
+  has a per-field validation rubric, not just a schema check.
+- **Multi-step reasoning fails on step 3.** Almost every &ldquo;reason
+  through this in steps&rdquo; case in my suite degrades dramatically
+  by the third step. The first two are fine. By the third, the model
+  has lost the thread of the original prompt and is reasoning about
+  its own output. This is something you cannot see without an eval
+  that explicitly tests step-3 fidelity.
+- **Personality is fragile.** I have eval cases that test &ldquo;does
+  Milo respond in the right tone&rdquo; — a friend, not an assistant,
+  not corporate. Small models are *very* prone to drifting back into
+  &ldquo;I am an AI language model&rdquo; territory under any kind of
+  load. Personality lives in the system prompt and dies in the
+  context window.
+
+## What it taught me about frontier models
+
+The thing I didn&rsquo;t expect was how much my evals taught me about
+*frontier* models. When you have a fixed test suite and you can run it
+against multiple providers, you learn things you cannot learn by
+reading marketing copy.
+
+A few of these:
+
+- **Frontier models have failure modes too. They&rsquo;re just better
+  at hiding them.** When I ran my suite against Claude and GPT-4o, the
+  pass rates were way higher — but the failures were sneakier. The
+  model would produce something that *looked* right and was subtly
+  wrong. This is, if anything, more dangerous than a small model
+  faceplanting.
+- **The gap between models is task-dependent.** On structured-output
+  tasks, my best 7B is within 10% of GPT-4o. On open-ended planning,
+  the gap is enormous. If you&rsquo;re doing the former, you&rsquo;re
+  paying a premium for nothing. If you&rsquo;re doing the latter, you
+  cannot avoid frontier.
+- **&ldquo;Smarter&rdquo; isn&rsquo;t a single axis.** Some 8B models
+  beat some 70B models on specific tasks. The right question is never
+  &ldquo;is this model smarter&rdquo; — it&rsquo;s &ldquo;does this
+  model pass the cases I care about.&rdquo;
+
+## The takeaway
+
+Evals are unsexy. There are no slick demos. Building the harness took
+me a few weekends and the result is a markdown report.
+
+But I have a much clearer picture of what models can and can&rsquo;t
+do — for *my* use case — than I had a year ago. And every time someone
+on Twitter announces that some new 4B model is &ldquo;basically GPT-4
+now,&rdquo; I can spend ten minutes finding out the truth instead of
+having to take their word for it.
+
+If you&rsquo;re building anything serious with LLMs, write the eval
+suite. Start with five cases. Add one every time something surprises
+you. Three months from now, you will have something that turns the
+vibes into a number, and you will trust your work in a way you
+currently don&rsquo;t.
+
+That&rsquo;s the bet, anyway. It&rsquo;s the one I&rsquo;m making.
